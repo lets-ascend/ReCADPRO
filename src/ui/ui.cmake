@@ -13,6 +13,7 @@ qt_add_qml_module(fab_ui
         src/ui/tool.h
         src/ui/tools/toolsupport.cpp
         src/ui/tools/sketchtools.cpp
+        src/ui/tools/protools.cpp
         src/ui/tools/modifytools.cpp
         src/ui/layersmodel.h         src/ui/layersmodel.cpp
         src/ui/constraintsmodel.h    src/ui/constraintsmodel.cpp

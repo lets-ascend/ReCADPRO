@@ -426,6 +426,83 @@ private slots:
         doc.undoStack()->undo();
         QVERIFY(matchesSnapshot(doc, before));
     }
+
+    void chamferSplitJoinRotateScaleCopy()
+    {
+        // 1. Chamfer an L-corner (0,0)-(20,0) and (0,0)-(0,20) by 4mm x 4mm
+        Document doc;
+        Entity a = Entity::makeLine({0, 0}, {20, 0});
+        Entity b = Entity::makeLine({0, 0}, {0, 20});
+        a.id = doc.allocateEntityId();
+        b.id = doc.allocateEntityId();
+        Constraint coin{0, ConstraintType::Coincident, {EntityRef{a.id, 0}, EntityRef{b.id, 0}}, 0.0, {}};
+        QVERIFY(doc.addEntities({a, b}, QStringLiteral("Corner"), {coin}));
+        const DocSnapshot before = capture(doc);
+
+        EditResult rChamf = modify::chamfer(doc, a.id, b.id, 4.0, 4.0, {15, 0}, {0, 15});
+        QVERIFY(rChamf.ok());
+        QVERIFY(doc.applyEdit(rChamf, QStringLiteral("Chamfer")));
+        QCOMPARE(doc.entityCount(), 3);
+        QCOMPARE(doc.constraints().size(), 2);
+        QVERIFY(doc.status().converged);
+        QVERIFY(geom::distance(doc.entity(a.id)->pts[0], {4, 0}) < 1e-6);
+        QVERIFY(geom::distance(doc.entity(b.id)->pts[0], {0, 4}) < 1e-6);
+        doc.undoStack()->undo();
+        QVERIFY(matchesSnapshot(doc, before));
+
+        // 2. Split a line at midpoint and a circle into two 180-deg arcs
+        EditResult rSplitLine = modify::split(doc, a.id, {10, 0});
+        QVERIFY(rSplitLine.ok());
+        QVERIFY(doc.applyEdit(rSplitLine, QStringLiteral("Split line")));
+        QCOMPARE(doc.entityCount(), 3);
+        QVERIFY(geom::distance(doc.entity(a.id)->pts[1], {10, 0}) < 1e-6);
+        doc.undoStack()->undo();
+
+        doc.addEntities({Entity::makeCircle({50, 50}, 10.0)});
+        const EntityId circId = doc.allEntityIds().last();
+        EditResult rSplitCirc = modify::split(doc, circId, {60, 50});
+        QVERIFY(rSplitCirc.ok());
+        QVERIFY(doc.applyEdit(rSplitCirc, QStringLiteral("Split circle")));
+        QVERIFY(doc.entity(circId) == nullptr);
+        QCOMPARE(rSplitCirc.added.size(), 2);
+
+        // 3. Join / Weld 4 separate square edges into 1 closed Polyline of area 100
+        Document jdoc;
+        jdoc.addEntities({
+            Entity::makeLine({0, 0}, {10, 0}),
+            Entity::makeLine({10, 0}, {10, 10}),
+            Entity::makeLine({0, 10}, {10, 10}), // reversed orientation to test auto-flip!
+            Entity::makeLine({0, 10}, {0, 0}),
+        });
+        EditResult rJoin = modify::join(jdoc, jdoc.allEntityIds(), 0.05);
+        QVERIFY(rJoin.ok());
+        QVERIFY(jdoc.applyEdit(rJoin, QStringLiteral("Join square")));
+        QCOMPARE(jdoc.entityCount(), 1);
+        const Entity &welded = jdoc.layer(0).entities.first();
+        QCOMPARE(welded.type, EntityType::Polyline);
+        QVERIFY(welded.closed);
+        QVERIFY(std::abs(welded.area() - 100.0) < 1e-5);
+
+        // 4. Rotate (90 deg), Scale (2x), and CopyTranslate
+        Document tdoc;
+        tdoc.addEntities({Entity::makeLine({10, 0}, {20, 0})});
+        const EntityId tid = tdoc.allEntityIds().first();
+        EditResult rRot = modify::rotate(tdoc, {tid}, {0, 0}, 90.0, false);
+        QVERIFY(rRot.ok());
+        QVERIFY(tdoc.applyEdit(rRot, QStringLiteral("Rotate 90")));
+        QVERIFY(geom::distance(tdoc.entity(tid)->pts[0], {0, 10}) < 1e-6);
+        QVERIFY(geom::distance(tdoc.entity(tid)->pts[1], {0, 20}) < 1e-6);
+
+        EditResult rScale = modify::scale(tdoc, {tid}, {0, 0}, 2.5, false);
+        QVERIFY(rScale.ok());
+        QVERIFY(tdoc.applyEdit(rScale, QStringLiteral("Scale 2.5x")));
+        QVERIFY(geom::distance(tdoc.entity(tid)->pts[1], {0, 50}) < 1e-6);
+
+        EditResult rCopy = modify::copyTranslate(tdoc, {tid}, {15, -5});
+        QVERIFY(rCopy.ok());
+        QVERIFY(tdoc.applyEdit(rCopy, QStringLiteral("Copy")));
+        QCOMPARE(tdoc.entityCount(), 2);
+    }
 };
 
 QTEST_GUILESS_MAIN(TstModify)

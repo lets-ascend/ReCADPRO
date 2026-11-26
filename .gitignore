@@ -18,3 +18,5 @@ Thumbs.db
 # Local toolchains / sysroots
 remarkable-sdk/
 env-setup.sh
+.sdk-platform
+*-toolchain.sh

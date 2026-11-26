@@ -942,4 +942,447 @@ EditResult circularPattern(const Document &doc, const QVector<EntityId> &ids, QP
     return res;
 }
 
+EditResult chamfer(const Document &doc, EntityId a, EntityId b, double distAMm, double distBMm, QPointF pickA,
+                   QPointF pickB)
+{
+    if (a == b)
+        return fail(QStringLiteral("Select two distinct lines to chamfer"));
+    if (!(distAMm > 1e-9) || !(distBMm > 1e-9) || !std::isfinite(distAMm) || !std::isfinite(distBMm))
+        return fail(QStringLiteral("Chamfer distance must be positive"));
+
+    const Entity *entA = doc.entity(a);
+    const Entity *entB = doc.entity(b);
+    if (!entA || !entB || !entA->isValid() || !entB->isValid())
+        return fail(QStringLiteral("Line entity not found"));
+    if (entA->type != EntityType::Line || entB->type != EntityType::Line)
+        return fail(QStringLiteral("Chamfer requires two line entities"));
+    if (!doc.isEditable(a) || !doc.isEditable(b))
+        return fail(QStringLiteral("Lines must be on visible, unlocked layers"));
+
+    QPointF corner;
+    if (!geom::lineLineIntersection(entA->pts[0], entA->pts[1], entB->pts[0], entB->pts[1], &corner))
+        return fail(QStringLiteral("Cannot chamfer parallel lines"));
+
+    auto rayFromCorner = [&](const Entity &line, QPointF pick, QPointF *unitDir) -> bool {
+        const QPointF foot =
+            line.pts[0] + (line.pts[1] - line.pts[0]) * geom::projectParam(pick, line.pts[0], line.pts[1]);
+        QPointF v = foot - corner;
+        double len = std::hypot(v.x(), v.y());
+        if (len < 1e-9) {
+            v = (line.pts[0] + line.pts[1]) * 0.5 - corner;
+            len = std::hypot(v.x(), v.y());
+        }
+        if (len < 1e-9)
+            return false;
+        *unitDir = v / len;
+        return true;
+    };
+
+    QPointF uA, uB;
+    if (!rayFromCorner(*entA, pickA, &uA) || !rayFromCorner(*entB, pickB, &uB))
+        return fail(QStringLiteral("Ambiguous pick point at corner"));
+
+    const double cosTheta = std::clamp(uA.x() * uB.x() + uA.y() * uB.y(), -1.0, 1.0);
+    if (std::abs(cosTheta) >= 1.0 - 1e-8)
+        return fail(QStringLiteral("Lines are collinear"));
+
+    const QPointF ptA = corner + uA * distAMm;
+    const QPointF ptB = corner + uB * distBMm;
+
+    auto trimLineToPt = [&](const Entity &line, QPointF u, double dReq, QPointF cutPt, Entity *outLine,
+                            int *trimHandle) -> bool {
+        const QPointF d0 = line.pts[0] - corner;
+        const QPointF d1 = line.pts[1] - corner;
+        const double s0 = d0.x() * u.x() + d0.y() * u.y();
+        const double s1 = d1.x() * u.x() + d1.y() * u.y();
+        if (std::max(s0, s1) <= dReq + 1e-6)
+            return false;
+        *outLine = line;
+        *trimHandle = (s0 <= s1) ? 0 : 1;
+        outLine->pts[*trimHandle] = cutPt;
+        return true;
+    };
+
+    Entity modA, modB;
+    int handleA = 0, handleB = 0;
+    if (!trimLineToPt(*entA, uA, distAMm, ptA, &modA, &handleA)
+        || !trimLineToPt(*entB, uB, distBMm, ptB, &modB, &handleB)) {
+        return fail(QStringLiteral("Chamfer distance is too large for the selected lines"));
+    }
+
+    const Layer *layerA = doc.layerOf(a);
+    const LayerId srcLayerId = layerA ? layerA->id : 0;
+
+    Entity bevel = Entity::makeLine(ptA, ptB);
+    bevel.construction = entA->construction && entB->construction;
+    bevel.id = doc.allocateEntityId();
+
+    EditResult res;
+    res.modified = {modA, modB};
+    res.added = {PlacedEntity{srcLayerId, bevel}};
+
+    const EntityRef trimmedRefA{a, handleA};
+    const EntityRef trimmedRefB{b, handleB};
+    for (const Constraint &c : doc.constraints()) {
+        bool drop = false;
+        if ((c.type == ConstraintType::Length || c.type == ConstraintType::Fixed)
+            && (c.references(a) || c.references(b))) {
+            drop = true;
+        } else {
+            for (const EntityRef &r : c.refs) {
+                if (r == trimmedRefA || r == trimmedRefB) {
+                    drop = true;
+                    break;
+                }
+            }
+        }
+        if (drop)
+            res.removedConstraints.append(c.id);
+    }
+
+    Constraint c1;
+    c1.id = doc.allocateConstraintId();
+    c1.type = ConstraintType::Coincident;
+    c1.refs = {EntityRef{a, handleA}, EntityRef{bevel.id, 0}};
+
+    Constraint c2;
+    c2.id = doc.allocateConstraintId();
+    c2.type = ConstraintType::Coincident;
+    c2.refs = {EntityRef{b, handleB}, EntityRef{bevel.id, 1}};
+
+    res.addedConstraints = {c1, c2};
+    return res;
+}
+
+EditResult split(const Document &doc, EntityId target, QPointF splitMm)
+{
+    const Entity *ent = doc.entity(target);
+    if (!ent || !ent->isValid())
+        return fail(QStringLiteral("Curve not found"));
+    if (!doc.isEditable(target))
+        return fail(QStringLiteral("Entity is on a locked or hidden layer"));
+    if (!ent->isCurve())
+        return fail(QStringLiteral("Only curves can be split"));
+
+    const Layer *srcLayer = doc.layerOf(target);
+    const LayerId srcLayerId = srcLayer ? srcLayer->id : 0;
+    const QPointF pt = ent->nearestPoint(splitMm);
+
+    EditResult res;
+    auto dropSizingConstraints = [&]() {
+        for (const Constraint &c : doc.constraints()) {
+            if (c.references(target))
+                res.removedConstraints.append(c.id);
+        }
+    };
+
+    switch (ent->type) {
+    case EntityType::Line: {
+        const double total = ent->length();
+        const double s = curveParameter(*ent, pt);
+        if (s <= 1e-4 || s >= total - 1e-4)
+            return fail(QStringLiteral("Pick an interior point on the line to split"));
+        Entity first = makeSubLine(*ent, 0.0, s);
+        first.id = ent->id;
+        Entity second = makeSubLine(*ent, s, total);
+        second.id = doc.allocateEntityId();
+        dropSizingConstraints();
+        res.modified = {first};
+        res.added = {PlacedEntity{srcLayerId, second}};
+        return res;
+    }
+    case EntityType::Arc: {
+        const double totalDeg = std::abs(ent->spanDeg);
+        const double s = curveParameter(*ent, pt);
+        if (s <= 1e-3 || s >= totalDeg - 1e-3)
+            return fail(QStringLiteral("Pick an interior point on the arc to split"));
+        Entity first = makeSubArc(*ent, 0.0, s);
+        first.id = ent->id;
+        Entity second = makeSubArc(*ent, s, totalDeg);
+        second.id = doc.allocateEntityId();
+        dropSizingConstraints();
+        res.modified = {first};
+        res.added = {PlacedEntity{srcLayerId, second}};
+        return res;
+    }
+    case EntityType::Circle: {
+        const double a0 = geom::angleDeg(ent->pts[0], pt);
+        Entity half1 = Entity::makeArc(ent->pts[0], ent->radius, a0, 180.0);
+        half1.construction = ent->construction;
+        half1.id = doc.allocateEntityId();
+        Entity half2 = Entity::makeArc(ent->pts[0], ent->radius, geom::normalizeDeg(a0 + 180.0), 180.0);
+        half2.construction = ent->construction;
+        half2.id = doc.allocateEntityId();
+        dropSizingConstraints();
+        res.removed = {ent->id};
+        res.added = {PlacedEntity{srcLayerId, half1}, PlacedEntity{srcLayerId, half2}};
+        return res;
+    }
+    case EntityType::Polyline:
+    case EntityType::Stroke: {
+        const double total = ent->length();
+        const double s = curveParameter(*ent, pt);
+        if (ent->type == EntityType::Polyline && ent->closed) {
+            Entity part1 = extractSubSegments(*ent, s, total);
+            Entity part2 = extractSubSegments(*ent, 0.0, s);
+            QVector<QPointF> loop = part1.pts;
+            for (int i = 1; i < part2.pts.size(); ++i)
+                loop.append(part2.pts[i]);
+            Entity opened = Entity::makePolyline(loop, false);
+            opened.construction = ent->construction;
+            opened.id = ent->id;
+            dropSizingConstraints();
+            res.modified = {opened};
+            return res;
+        }
+        if (s <= 1e-4 || s >= total - 1e-4)
+            return fail(QStringLiteral("Pick an interior point on the curve to split"));
+        Entity first = extractSubSegments(*ent, 0.0, s);
+        first.id = ent->id;
+        Entity second = extractSubSegments(*ent, s, total);
+        second.id = doc.allocateEntityId();
+        dropSizingConstraints();
+        res.modified = {first};
+        res.added = {PlacedEntity{srcLayerId, second}};
+        return res;
+    }
+    default:
+        return fail(QStringLiteral("Cannot split this entity"));
+    }
+}
+
+EditResult join(const Document &doc, const QVector<EntityId> &ids, double toleranceMm)
+{
+    struct ChainSeg {
+        EntityId id = 0;
+        LayerId layerId = 0;
+        bool construction = false;
+        QVector<QPointF> pts;
+        bool used = false;
+    };
+
+    QVector<ChainSeg> segs;
+    QSet<EntityId> seen;
+    for (EntityId id : ids) {
+        if (seen.contains(id))
+            continue;
+        seen.insert(id);
+        const Entity *e = doc.entity(id);
+        if (!e || !e->isValid() || !doc.isEditable(id))
+            continue;
+        if (e->type != EntityType::Line && e->type != EntityType::Arc
+            && !(e->type == EntityType::Polyline && !e->closed)) {
+            continue;
+        }
+        const QVector<QPointF> poly = e->polyline(2.5);
+        if (poly.size() < 2)
+            continue;
+        const Layer *l = doc.layerOf(id);
+        segs.append({id, l ? l->id : 0, e->construction, poly, false});
+    }
+
+    if (segs.size() < 2)
+        return fail(QStringLiteral("Select at least 2 connected lines, arcs, or open polylines to join"));
+
+    const double tol = std::max(1e-4, toleranceMm);
+    EditResult res;
+    int mergedCount = 0;
+
+    for (int seed = 0; seed < segs.size(); ++seed) {
+        if (segs[seed].used)
+            continue;
+        segs[seed].used = true;
+        QVector<QPointF> chain = segs[seed].pts;
+        QVector<EntityId> consumed = {segs[seed].id};
+
+        bool grew = true;
+        while (grew) {
+            grew = false;
+            for (int j = 0; j < segs.size(); ++j) {
+                if (segs[j].used)
+                    continue;
+                const QPointF s0 = segs[j].pts.first();
+                const QPointF s1 = segs[j].pts.last();
+                if (geom::distance(chain.last(), s0) <= tol) {
+                    for (int k = 1; k < segs[j].pts.size(); ++k)
+                        chain.append(segs[j].pts[k]);
+                    segs[j].used = true;
+                    consumed.append(segs[j].id);
+                    grew = true;
+                } else if (geom::distance(chain.last(), s1) <= tol) {
+                    for (int k = int(segs[j].pts.size()) - 2; k >= 0; --k)
+                        chain.append(segs[j].pts[k]);
+                    segs[j].used = true;
+                    consumed.append(segs[j].id);
+                    grew = true;
+                } else if (geom::distance(chain.first(), s1) <= tol) {
+                    QVector<QPointF> head = segs[j].pts;
+                    head.removeLast();
+                    chain = head + chain;
+                    segs[j].used = true;
+                    consumed.append(segs[j].id);
+                    grew = true;
+                } else if (geom::distance(chain.first(), s0) <= tol) {
+                    QVector<QPointF> head;
+                    for (int k = int(segs[j].pts.size()) - 1; k >= 1; --k)
+                        head.append(segs[j].pts[k]);
+                    chain = head + chain;
+                    segs[j].used = true;
+                    consumed.append(segs[j].id);
+                    grew = true;
+                }
+            }
+        }
+
+        if (consumed.size() < 2)
+            continue;
+
+        mergedCount += consumed.size();
+        bool closed = false;
+        if (chain.size() >= 4 && geom::distance(chain.first(), chain.last()) <= tol) {
+            chain.removeLast();
+            closed = true;
+        }
+        Entity welded = Entity::makePolyline(chain, closed);
+        welded.construction = segs[seed].construction;
+        welded.id = doc.allocateEntityId();
+        res.added.append(PlacedEntity{segs[seed].layerId, welded});
+        for (EntityId cid : consumed)
+            res.removed.append(cid);
+    }
+
+    if (mergedCount == 0)
+        return fail(QStringLiteral("Selected endpoints do not meet within join tolerance"));
+    return res;
+}
+
+EditResult rotate(const Document &doc, const QVector<EntityId> &ids, QPointF center, double angleDeg,
+                  bool keepOriginals)
+{
+    if (ids.isEmpty())
+        return fail(QStringLiteral("Select entities to rotate"));
+    if (!std::isfinite(angleDeg) || std::abs(angleDeg) < 1e-9)
+        return fail(QStringLiteral("Rotation angle must be non-zero"));
+
+    EditResult res;
+    QSet<EntityId> targetSet;
+    for (EntityId id : ids) {
+        if (targetSet.contains(id))
+            continue;
+        const Entity *ent = doc.entity(id);
+        if (!ent || !ent->isValid())
+            return fail(QStringLiteral("Entity not found"));
+        if (!doc.isEditable(id))
+            return fail(QStringLiteral("Entity is on a locked or hidden layer"));
+        targetSet.insert(id);
+
+        Entity rot = rotateEntity(*ent, center, angleDeg);
+        rot.construction = ent->construction;
+        if (keepOriginals) {
+            const Layer *l = doc.layerOf(id);
+            rot.id = doc.allocateEntityId();
+            res.added.append(PlacedEntity{l ? l->id : 0, rot});
+        } else {
+            rot.id = ent->id;
+            res.modified.append(rot);
+        }
+    }
+
+    if (!keepOriginals) {
+        for (const Constraint &c : doc.constraints()) {
+            bool touches = false;
+            for (const EntityRef &r : c.refs) {
+                if (targetSet.contains(r.entity))
+                    touches = true;
+            }
+            if (touches
+                && (c.type == ConstraintType::Horizontal || c.type == ConstraintType::Vertical
+                    || c.type == ConstraintType::Fixed)) {
+                res.removedConstraints.append(c.id);
+            }
+        }
+    }
+    return res;
+}
+
+EditResult scale(const Document &doc, const QVector<EntityId> &ids, QPointF origin, double factor, bool keepOriginals)
+{
+    if (ids.isEmpty())
+        return fail(QStringLiteral("Select entities to scale"));
+    if (!std::isfinite(factor) || factor <= 1e-6 || factor > 1e6)
+        return fail(QStringLiteral("Scale factor must be positive"));
+    if (std::abs(factor - 1.0) < 1e-9 && !keepOriginals)
+        return fail(QStringLiteral("Scale factor is already 1.0"));
+
+    EditResult res;
+    QSet<EntityId> targetSet;
+    for (EntityId id : ids) {
+        if (targetSet.contains(id))
+            continue;
+        const Entity *ent = doc.entity(id);
+        if (!ent || !ent->isValid())
+            return fail(QStringLiteral("Entity not found"));
+        if (!doc.isEditable(id))
+            return fail(QStringLiteral("Entity is on a locked or hidden layer"));
+        targetSet.insert(id);
+
+        Entity sc = *ent;
+        for (QPointF &p : sc.pts)
+            p = origin + (p - origin) * factor;
+        if (sc.type == EntityType::Circle || sc.type == EntityType::Arc)
+            sc.radius *= factor;
+        if (sc.type == EntityType::Text)
+            sc.textSizeMm = std::clamp(sc.textSizeMm * factor, 0.5, 200.0);
+
+        if (keepOriginals) {
+            const Layer *l = doc.layerOf(id);
+            sc.id = doc.allocateEntityId();
+            res.added.append(PlacedEntity{l ? l->id : 0, sc});
+        } else {
+            sc.id = ent->id;
+            res.modified.append(sc);
+        }
+    }
+
+    if (!keepOriginals) {
+        for (const Constraint &c : doc.constraints()) {
+            bool touches = false;
+            for (const EntityRef &r : c.refs) {
+                if (targetSet.contains(r.entity))
+                    touches = true;
+            }
+            if (touches && (c.isDimensional() || c.type == ConstraintType::Fixed))
+                res.removedConstraints.append(c.id);
+        }
+    }
+    return res;
+}
+
+EditResult copyTranslate(const Document &doc, const QVector<EntityId> &ids, QPointF delta)
+{
+    if (ids.isEmpty())
+        return fail(QStringLiteral("Select entities to copy"));
+    if (std::hypot(delta.x(), delta.y()) < 1e-9)
+        return fail(QStringLiteral("Copy displacement is zero"));
+
+    EditResult res;
+    QSet<EntityId> seen;
+    for (EntityId id : ids) {
+        if (seen.contains(id))
+            continue;
+        seen.insert(id);
+        const Entity *ent = doc.entity(id);
+        if (!ent || !ent->isValid() || !doc.isEditable(id))
+            continue;
+        const Layer *l = doc.layerOf(id);
+        Entity cp = *ent;
+        cp.translate(delta);
+        cp.id = doc.allocateEntityId();
+        res.added.append(PlacedEntity{l ? l->id : 0, cp});
+    }
+    if (res.added.isEmpty())
+        return fail(QStringLiteral("No editable entities to copy"));
+    return res;
+}
+
 } // namespace fab::modify

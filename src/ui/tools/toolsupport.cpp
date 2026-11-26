@@ -13,17 +13,31 @@ std::unique_ptr<Tool> makeSketchTool(ToolHost &host);
 std::unique_ptr<Tool> makePointTool(ToolHost &host);
 std::unique_ptr<Tool> makeTextTool(ToolHost &host);
 std::unique_ptr<Tool> makeLineTool(ToolHost &host, bool construction);
+std::unique_ptr<Tool> makeXLineTool(ToolHost &host);
 std::unique_ptr<Tool> makePolylineTool(ToolHost &host);
+std::unique_ptr<Tool> makeSplineTool(ToolHost &host);
 std::unique_ptr<Tool> makeRectTool(ToolHost &host, bool fromCenter);
+std::unique_ptr<Tool> makePolygonTool(ToolHost &host);
+std::unique_ptr<Tool> makeSlotTool(ToolHost &host);
+std::unique_ptr<Tool> makeEllipseTool(ToolHost &host);
 std::unique_ptr<Tool> makeCircleTool(ToolHost &host);
+std::unique_ptr<Tool> makeCircle2PTool(ToolHost &host);
+std::unique_ptr<Tool> makeCircle3PTool(ToolHost &host);
 std::unique_ptr<Tool> makeArc3Tool(ToolHost &host);
 std::unique_ptr<Tool> makeArcCenterTool(ToolHost &host);
 std::unique_ptr<Tool> makeDimensionTool(ToolHost &host);
+std::unique_ptr<Tool> makeMeasureTool(ToolHost &host);
 std::unique_ptr<Tool> makeTrimTool(ToolHost &host);
 std::unique_ptr<Tool> makeExtendTool(ToolHost &host);
+std::unique_ptr<Tool> makeSplitTool(ToolHost &host);
+std::unique_ptr<Tool> makeJoinTool(ToolHost &host);
 std::unique_ptr<Tool> makeOffsetTool(ToolHost &host);
 std::unique_ptr<Tool> makeFilletTool(ToolHost &host);
+std::unique_ptr<Tool> makeChamferTool(ToolHost &host);
 std::unique_ptr<Tool> makeMirrorTool(ToolHost &host);
+std::unique_ptr<Tool> makeRotateTool(ToolHost &host);
+std::unique_ptr<Tool> makeScaleTool(ToolHost &host);
+std::unique_ptr<Tool> makeCopyTool(ToolHost &host);
 std::unique_ptr<Tool> makeLinearPatternTool(ToolHost &host);
 std::unique_ptr<Tool> makeCircularPatternTool(ToolHost &host);
 
@@ -65,18 +79,32 @@ std::unique_ptr<Tool> createTool(const QString &id, ToolHost &host)
     if (id == QLatin1String("text")) return makeTextTool(host);
     if (id == QLatin1String("line")) return makeLineTool(host, false);
     if (id == QLatin1String("construction")) return makeLineTool(host, true);
+    if (id == QLatin1String("xline")) return makeXLineTool(host);
     if (id == QLatin1String("polyline")) return makePolylineTool(host);
+    if (id == QLatin1String("spline")) return makeSplineTool(host);
     if (id == QLatin1String("rect")) return makeRectTool(host, false);
     if (id == QLatin1String("rectCenter")) return makeRectTool(host, true);
+    if (id == QLatin1String("polygon")) return makePolygonTool(host);
+    if (id == QLatin1String("slot")) return makeSlotTool(host);
+    if (id == QLatin1String("ellipse")) return makeEllipseTool(host);
     if (id == QLatin1String("circle")) return makeCircleTool(host);
+    if (id == QLatin1String("circle2p")) return makeCircle2PTool(host);
+    if (id == QLatin1String("circle3p")) return makeCircle3PTool(host);
     if (id == QLatin1String("arc3")) return makeArc3Tool(host);
     if (id == QLatin1String("arcCenter")) return makeArcCenterTool(host);
     if (id == QLatin1String("dimension")) return makeDimensionTool(host);
+    if (id == QLatin1String("measure")) return makeMeasureTool(host);
     if (id == QLatin1String("trim")) return makeTrimTool(host);
     if (id == QLatin1String("extend")) return makeExtendTool(host);
+    if (id == QLatin1String("split")) return makeSplitTool(host);
+    if (id == QLatin1String("join")) return makeJoinTool(host);
     if (id == QLatin1String("offset")) return makeOffsetTool(host);
     if (id == QLatin1String("fillet")) return makeFilletTool(host);
+    if (id == QLatin1String("chamfer")) return makeChamferTool(host);
     if (id == QLatin1String("mirror")) return makeMirrorTool(host);
+    if (id == QLatin1String("rotate")) return makeRotateTool(host);
+    if (id == QLatin1String("scale")) return makeScaleTool(host);
+    if (id == QLatin1String("copy")) return makeCopyTool(host);
     if (id == QLatin1String("linearPattern")) return makeLinearPatternTool(host);
     if (id == QLatin1String("circularPattern")) return makeCircularPatternTool(host);
     return nullptr;
@@ -84,13 +112,18 @@ std::unique_ptr<Tool> createTool(const QString &id, ToolHost &host)
 
 QStringList toolIds()
 {
-    return {QStringLiteral("select"),        QStringLiteral("eraser"),       QStringLiteral("line"),
-            QStringLiteral("construction"),  QStringLiteral("polyline"),     QStringLiteral("point"),
-            QStringLiteral("sketch"),        QStringLiteral("rect"),         QStringLiteral("rectCenter"),
-            QStringLiteral("circle"),        QStringLiteral("arc3"),         QStringLiteral("arcCenter"),
-            QStringLiteral("dimension"),     QStringLiteral("text"),         QStringLiteral("trim"),
-            QStringLiteral("extend"),        QStringLiteral("offset"),       QStringLiteral("fillet"),
-            QStringLiteral("mirror"),        QStringLiteral("linearPattern"), QStringLiteral("circularPattern")};
+    return {QStringLiteral("select"),          QStringLiteral("copy"),          QStringLiteral("rotate"),
+            QStringLiteral("scale"),           QStringLiteral("eraser"),        QStringLiteral("line"),
+            QStringLiteral("polyline"),        QStringLiteral("spline"),        QStringLiteral("construction"),
+            QStringLiteral("xline"),           QStringLiteral("point"),         QStringLiteral("sketch"),
+            QStringLiteral("rect"),            QStringLiteral("rectCenter"),    QStringLiteral("polygon"),
+            QStringLiteral("slot"),            QStringLiteral("ellipse"),       QStringLiteral("circle"),
+            QStringLiteral("circle2p"),        QStringLiteral("circle3p"),      QStringLiteral("arc3"),
+            QStringLiteral("arcCenter"),       QStringLiteral("dimension"),     QStringLiteral("measure"),
+            QStringLiteral("text"),            QStringLiteral("trim"),          QStringLiteral("extend"),
+            QStringLiteral("split"),           QStringLiteral("join"),          QStringLiteral("offset"),
+            QStringLiteral("fillet"),          QStringLiteral("chamfer"),       QStringLiteral("mirror"),
+            QStringLiteral("linearPattern"),   QStringLiteral("circularPattern")};
 }
 
 QPointF orthoAssist(const ToolHost &host, QPointF origin, const ToolEvent &ev, int *axis)

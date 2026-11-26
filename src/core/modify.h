@@ -39,4 +39,32 @@ EditResult linearPattern(const Document &doc, const QVector<EntityId> &ids, QPoi
 EditResult circularPattern(const Document &doc, const QVector<EntityId> &ids, QPointF center, int count,
                            double totalAngleDeg);
 
+// Bevels the corner between two non-parallel lines at distances `distAMm` and
+// `distBMm` from their intersection, joining the bevel segment with Coincident
+// constraints.
+EditResult chamfer(const Document &doc, EntityId a, EntityId b, double distAMm, double distBMm, QPointF pickA,
+                   QPointF pickB);
+
+// Splits `target` at the point on the curve nearest `splitMm` (Circles split
+// into two 180-degree arcs; closed Polylines open at `splitMm`).
+EditResult split(const Document &doc, EntityId target, QPointF splitMm);
+
+// Welds connected Lines, Arcs, and open Polylines whose endpoints meet within
+// `toleranceMm` into continuous Polylines (automatically closed when loops
+// complete) for clean CAM toolpaths.
+EditResult join(const Document &doc, const QVector<EntityId> &ids, double toleranceMm = 0.1);
+
+// Rotates `ids` around `center` by `angleDeg` (clockwise in screen y-down;
+// pass -deg for counter-clockwise display angles). Replaces in-place unless
+// `keepOriginals` is true.
+EditResult rotate(const Document &doc, const QVector<EntityId> &ids, QPointF center, double angleDeg,
+                  bool keepOriginals = false);
+
+// Uniformly scales `ids` around `origin` by `factor > 0`.
+EditResult scale(const Document &doc, const QVector<EntityId> &ids, QPointF origin, double factor,
+                 bool keepOriginals = false);
+
+// Point-to-point precision copy of `ids` shifted by `delta`.
+EditResult copyTranslate(const Document &doc, const QVector<EntityId> &ids, QPointF delta);
+
 } // namespace fab::modify

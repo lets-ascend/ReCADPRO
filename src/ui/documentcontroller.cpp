@@ -3,6 +3,7 @@
 #include "dxfwriter.h"
 #include "exporter.h"
 #include "expression.h"
+#include "modify.h"
 #include "palette.h"
 #include "projectio.h"
 
@@ -169,6 +170,58 @@ void DocumentController::setFilletRadiusMm(double v)
     emit toolParamsChanged();
 }
 
+void DocumentController::setChamferDistMm(double v)
+{
+    v = std::clamp(v, 0.05, 5000.0);
+    if (qFuzzyCompare(m_chamferDistMm, v))
+        return;
+    m_chamferDistMm = v;
+    emit toolParamsChanged();
+}
+
+void DocumentController::setPolygonSides(int n)
+{
+    n = std::clamp(n, 3, 36);
+    if (m_polygonSides == n)
+        return;
+    m_polygonSides = n;
+    emit toolParamsChanged();
+}
+
+void DocumentController::setPolygonCircumscribed(bool on)
+{
+    if (m_polygonCircumscribed == on)
+        return;
+    m_polygonCircumscribed = on;
+    emit toolParamsChanged();
+}
+
+void DocumentController::setRotateAngleDeg(double deg)
+{
+    deg = std::clamp(deg, -360.0, 360.0);
+    if (qFuzzyCompare(m_rotateAngleDeg, deg))
+        return;
+    m_rotateAngleDeg = deg;
+    emit toolParamsChanged();
+}
+
+void DocumentController::setScaleFactor(double s)
+{
+    s = std::clamp(s, 0.001, 1000.0);
+    if (qFuzzyCompare(m_scaleFactor, s))
+        return;
+    m_scaleFactor = s;
+    emit toolParamsChanged();
+}
+
+void DocumentController::setTransformCopy(bool on)
+{
+    if (m_transformCopy == on)
+        return;
+    m_transformCopy = on;
+    emit toolParamsChanged();
+}
+
 void DocumentController::setPatternCount(int n)
 {
     n = std::clamp(n, 2, 64);
@@ -209,6 +262,12 @@ double DocumentController::toolParam(const QString &name) const
     if (name == QLatin1String("multiSelect")) return m_multiSelect ? 1.0 : 0.0;
     if (name == QLatin1String("offsetMm")) return m_offsetMm;
     if (name == QLatin1String("filletRadiusMm")) return m_filletRadiusMm;
+    if (name == QLatin1String("chamferDistMm")) return m_chamferDistMm;
+    if (name == QLatin1String("polygonSides")) return m_polygonSides;
+    if (name == QLatin1String("polygonCircumscribed")) return m_polygonCircumscribed ? 1.0 : 0.0;
+    if (name == QLatin1String("rotateAngleDeg")) return m_rotateAngleDeg;
+    if (name == QLatin1String("scaleFactor")) return m_scaleFactor;
+    if (name == QLatin1String("transformCopy")) return m_transformCopy ? 1.0 : 0.0;
     if (name == QLatin1String("patternCount")) return m_patternCount;
     if (name == QLatin1String("patternAngleDeg")) return m_patternAngleDeg;
     if (name == QLatin1String("diameter")) return m_useDiameter ? 1.0 : 0.0;
@@ -432,6 +491,19 @@ void DocumentController::moveSelectionToActiveLayer()
         m_doc->moveEntitiesToLayer(QVector<fab::EntityId>(ids.cbegin(), ids.cend()), m_doc->activeLayerIndex());
 }
 
+void DocumentController::joinSelected()
+{
+    const QSet<fab::EntityId> ids = m_selection.entityIds();
+    const fab::EditResult r = fab::modify::join(*m_doc, QVector<fab::EntityId>(ids.cbegin(), ids.cend()));
+    if (!r.error.isEmpty()) {
+        emit toast(r.error);
+        return;
+    }
+    setSelection({});
+    m_doc->applyEdit(r, tr("Join curves"));
+    emit toast(tr("Welded %1 curves into %2 loop(s)").arg(r.removed.size()).arg(r.added.size()));
+}
+
 void DocumentController::addText(double xMm, double yMm, const QString &text)
 {
     if (text.trimmed().isEmpty())
@@ -574,6 +646,33 @@ bool DocumentController::setParameterFromExpression(const QString &paramName, co
         setPatternCount(int(std::round(*v)));
         return true;
     }
+    if (paramName == QLatin1String("polygonSides")) {
+        const auto v = fab::evaluateExpression(expr, &err);
+        if (!v || *v < 3 || *v > 36) {
+            emit toast(err.isEmpty() ? tr("Sides must be between 3 and 36") : err);
+            return false;
+        }
+        setPolygonSides(int(std::round(*v)));
+        return true;
+    }
+    if (paramName == QLatin1String("rotateAngleDeg")) {
+        const auto v = fab::evaluateExpression(expr, &err);
+        if (!v || std::abs(*v) < 1e-6) {
+            emit toast(err.isEmpty() ? tr("Enter a non-zero angle") : err);
+            return false;
+        }
+        setRotateAngleDeg(*v);
+        return true;
+    }
+    if (paramName == QLatin1String("scaleFactor")) {
+        const auto v = fab::evaluateExpression(expr, &err);
+        if (!v || *v <= 0) {
+            emit toast(err.isEmpty() ? tr("Scale factor must be positive") : err);
+            return false;
+        }
+        setScaleFactor(*v);
+        return true;
+    }
     if (paramName == QLatin1String("patternAngleDeg")) {
         const auto v = fab::evaluateExpression(expr, &err);
         if (!v || *v <= 0 || *v > 360.0) {
@@ -593,6 +692,8 @@ bool DocumentController::setParameterFromExpression(const QString &paramName, co
         setOffsetMm(paperMm);
     else if (paramName == QLatin1String("filletRadiusMm"))
         setFilletRadiusMm(paperMm);
+    else if (paramName == QLatin1String("chamferDistMm"))
+        setChamferDistMm(paperMm);
     else if (paramName == QLatin1String("textSizeMm"))
         setTextSizeMm(paperMm);
     else

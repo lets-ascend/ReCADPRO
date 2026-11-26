@@ -17,37 +17,38 @@ FabCAD targets the **reMarkable Paper Pro** (codename `ferrari`, `aarch64`, 2160
 
 ---
 
-## 2. Installing the Official `ferrari` Yocto SDK
+## 2. One-Time macOS Setup (`setup-paperpro-mac.sh`)
 
-Download the matching Paper Pro (`ferrari`) toolchain installer from <https://developer.remarkable.com/documentation/sdk> onto an `x86_64` Linux host (or an `x86_64` OrbStack / Docker Linux container on Apple Silicon macOS):
+Because macOS uses a case-insensitive APFS filesystem by default (which breaks Linux Yocto sysroot header symlinks if extracted directly onto your Mac drive), FabCAD includes an automated **OrbStack / Docker** setup script that stores the extracted Yocto SDK inside a persistent `ext4` Docker volume (`fabcad-ferrari-sdk-vol`):
 
-```bash
-chmod +x remarkable-production-image-*-ferrari-public-x86_64-toolchain.sh
-./remarkable-production-image-*-ferrari-public-x86_64-toolchain.sh -d /opt/codex/ferrari/sdk -y
-```
+1. Download the Paper Pro (`ferrari`) toolchain matching your tablet's OS version from <https://developer.remarkable.com/documentation/sdk> into `~/Downloads`:
+   - **Recommended (reMarkable OS 3.27+):** grab the **`aarch64`** host installer (`remarkable-production-image-*-ferrari-public-aarch64-toolchain.sh`) — it runs at **100% native Apple Silicon speed** in OrbStack!
+   - *(Older firmware `< 3.27` `x86_64` installers are also auto-detected and run transparently via Rosetta.)*
+2. Plug in your Paper Pro via USB-C (with Developer Mode enabled) and run:
+   ```bash
+   ./scripts/setup-paperpro-mac.sh
+   ```
+   This script:
+   - Probes `root@10.11.99.1`, prints your Paper Pro's exact OS version, and installs your `~/.ssh/id_ed25519.pub` key for passwordless SSH.
+   - Extracts the `ferrari` SDK installer from `~/Downloads` into the `fabcad-ferrari-sdk-vol` Docker volume.
 
-> **macOS with OrbStack / Docker:** Because the official SDK is an `x86_64` Linux self-extracting archive, you can run it seamlessly on Apple Silicon inside a Rosetta-accelerated container:
-> ```bash
-> docker run --rm -it --platform linux/amd64 \
->   -v "$PWD":/work -w /work ubuntu:24.04 bash
-> ```
+*(On a native Linux workstation, simply run the `.sh` installer directly to `/opt/remarkable-sdk`.)*
 
 ---
 
-## 3. One-Command Cross-Compile & Standalone Deployment (`deploy.sh`)
+## 3. One-Command Cross-Compile & Deploy (`deploy.sh`)
 
-From your Linux host (with the Paper Pro connected at `10.11.99.1` or `REMARKABLE_HOST=<ip>`):
+From **either macOS or Linux** (with your Paper Pro connected at `10.11.99.1` or `REMARKABLE_HOST=root@<wifi-ip>`):
 
 ```bash
 ./deploy.sh
 ```
 
 What `deploy.sh` does:
-1. Automatically locates and `source`s `environment-setup-cortexa53-crypto-remarkable-linux` (or uses `$SDK_ENV`).
-2. Configures CMake (`-DCMAKE_BUILD_TYPE=Release -DFAB_DEVICE=ON`) and compiles `fabcad` + `fabcad-evdev-probe`.
-3. Creates `/home/root/fabcad/projects/` and `/home/root/fabcad/exports/` on the Paper Pro.
-4. Stops `xochitl` (`systemctl stop xochitl`), copies the binaries via `scp` to `/home/root/fabcad/`, and launches FabCAD with `QT_QPA_PLATFORM=epaper`.
-5. Automatically restarts `xochitl` when you exit (`Ctrl+C`).
+1. On macOS, cross-compiles inside the `fabcad-ferrari-sdk` OrbStack container; on Linux, sources the SDK directly.
+2. Builds Release `aarch64` binaries (`fabcad` + `fabcad-evdev-probe`).
+3. Creates `/home/root/fabcad/projects/` and `/home/root/fabcad/exports/` on the Paper Pro and installs `/etc/systemd/system/fabcad.service` (which automatically stops `xochitl` on start and restarts `xochitl` on exit).
+4. Launches FabCAD with `QT_QPA_PLATFORM=epaper`.
 
 Useful flags:
 ```bash

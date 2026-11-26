@@ -93,10 +93,16 @@ Window {
                 canvas.tool = "line"
             } else if (ev.key === Qt.Key_R) {
                 canvas.tool = "rect"
+            } else if (ev.key === Qt.Key_P) {
+                canvas.tool = "polygon"
+            } else if (ev.key === Qt.Key_S && !ctrl) {
+                canvas.tool = "slot"
             } else if (ev.key === Qt.Key_C) {
                 canvas.tool = "circle"
             } else if (ev.key === Qt.Key_D) {
                 canvas.tool = "dimension"
+            } else if (ev.key === Qt.Key_M) {
+                canvas.tool = "measure"
             } else if (ev.key === Qt.Key_T) {
                 canvas.tool = "trim"
             } else if (ev.key === Qt.Key_V) {
@@ -190,24 +196,72 @@ Window {
 
             // Contextual tool parameter chip -> opens Inline Numeric Keypad!
             EInkButton {
-                visible: canvas.tool === "fillet" || canvas.tool === "offset"
+                visible: canvas.tool === "fillet" || canvas.tool === "chamfer"
+                      || canvas.tool === "offset" || canvas.tool === "polygon"
+                      || canvas.tool === "rotate" || canvas.tool === "scale"
                       || canvas.tool === "linearPattern" || canvas.tool === "circularPattern"
                 height: 48
                 text: canvas.tool === "fillet" ? ("R = " + docController.formatLength(docController.filletRadiusMm))
+                    : canvas.tool === "chamfer" ? ("D = " + docController.formatLength(docController.chamferDistMm))
                     : canvas.tool === "offset" ? ("Off = " + docController.formatLength(docController.offsetMm))
+                    : canvas.tool === "polygon" ? (docController.polygonSides + " Sides")
+                    : canvas.tool === "rotate" ? ("\u2220 " + docController.rotateAngleDeg.toFixed(1) + "\u00B0")
+                    : canvas.tool === "scale" ? ("\u00D7 " + docController.scaleFactor.toFixed(2))
                     : ("N = " + docController.patternCount + "\u00D7")
                 subText: "TAP KEYPAD"
                 onClicked: {
                     if (canvas.tool === "fillet")
                         keypad.openForParam("filletRadiusMm", "Fillet Radius (" + docController.unit + ")",
                                             docController.filletRadiusMm, false)
+                    else if (canvas.tool === "chamfer")
+                        keypad.openForParam("chamferDistMm", "Chamfer Distance (" + docController.unit + ")",
+                                            docController.chamferDistMm, false)
                     else if (canvas.tool === "offset")
                         keypad.openForParam("offsetMm", "Offset Distance (" + docController.unit + ")",
                                             docController.offsetMm, false)
+                    else if (canvas.tool === "polygon")
+                        keypad.openForParam("polygonSides", "Polygon Side Count (3-36)",
+                                            docController.polygonSides, true)
+                    else if (canvas.tool === "rotate")
+                        keypad.openForParam("rotateAngleDeg", "Rotation Angle (deg CCW)",
+                                            docController.rotateAngleDeg, true)
+                    else if (canvas.tool === "scale")
+                        keypad.openForParam("scaleFactor", "Scale Factor (e.g. 2, 1/2, 25.4)",
+                                            docController.scaleFactor, true)
                     else
                         keypad.openForParam("patternCount", "Pattern Instance Count",
                                             docController.patternCount, true)
                 }
+            }
+
+            // Inscribed vs Circumscribed (Across-Flats) toggle for Regular Polygon
+            EInkButton {
+                visible: canvas.tool === "polygon"
+                height: 48
+                compact: true
+                text: docController.polygonCircumscribed ? "FLATS" : "VERTEX"
+                subText: "POLY MODE"
+                checked: docController.polygonCircumscribed
+                onClicked: docController.polygonCircumscribed = !docController.polygonCircumscribed
+            }
+
+            // Keep-Original Copy toggle for Rotate & Scale
+            EInkButton {
+                visible: canvas.tool === "rotate" || canvas.tool === "scale"
+                height: 48
+                compact: true
+                text: "COPY"
+                checked: docController.transformCopy
+                onClicked: docController.transformCopy = !docController.transformCopy
+            }
+
+            // One-tap Weld Selected when multiple items are selected
+            EInkButton {
+                visible: docController.selectionCount >= 2 && canvas.tool === "select"
+                height: 48
+                compact: true
+                text: "WELD"
+                onClicked: docController.joinSelected()
             }
 
             // Multi-select toggle when Select tool is active (essential on stylus/touch!)
@@ -298,20 +352,32 @@ Window {
 
             EInkButton {
                 width: 70; height: 52; compact: true
-                text: "Select"
-                checked: canvas.tool === "select"
-                onClicked: { win.activeFlyout = ""; canvas.tool = "select" }
+                text: canvas.tool === "copy" ? "Copy"
+                    : canvas.tool === "rotate" ? "Rotate"
+                    : canvas.tool === "scale" ? "Scale" : "Select"
+                subText: "\u25B8"
+                checked: canvas.tool === "select" || canvas.tool === "copy"
+                      || canvas.tool === "rotate" || canvas.tool === "scale"
+                onClicked: {
+                    if (win.activeFlyout === "select") win.activeFlyout = ""
+                    else if (checked) win.activeFlyout = "select"
+                    else { win.activeFlyout = ""; canvas.tool = "select" }
+                }
+                onPressAndHold: win.activeFlyout = "select"
             }
 
             EInkButton {
                 width: 70; height: 52; compact: true
                 text: canvas.tool === "polyline" ? "Poly"
+                    : canvas.tool === "spline" ? "Spline"
                     : canvas.tool === "construction" ? "Const"
+                    : canvas.tool === "xline" ? "XLine"
                     : canvas.tool === "point" ? "Point"
                     : canvas.tool === "sketch" ? "Ink" : "Line"
                 subText: "\u25B8"
                 checked: canvas.tool === "line" || canvas.tool === "polyline"
-                      || canvas.tool === "construction" || canvas.tool === "point"
+                      || canvas.tool === "spline" || canvas.tool === "construction"
+                      || canvas.tool === "xline" || canvas.tool === "point"
                       || canvas.tool === "sketch"
                 onClicked: {
                     if (win.activeFlyout === "line") win.activeFlyout = ""
@@ -323,9 +389,14 @@ Window {
 
             EInkButton {
                 width: 70; height: 52; compact: true
-                text: canvas.tool === "rectCenter" ? "C-Rect" : "Rect"
+                text: canvas.tool === "rectCenter" ? "C-Rect"
+                    : canvas.tool === "polygon" ? "N-Gon"
+                    : canvas.tool === "slot" ? "Slot"
+                    : canvas.tool === "ellipse" ? "Ellips" : "Shape"
                 subText: "\u25B8"
                 checked: canvas.tool === "rect" || canvas.tool === "rectCenter"
+                      || canvas.tool === "polygon" || canvas.tool === "slot"
+                      || canvas.tool === "ellipse"
                 onClicked: {
                     if (win.activeFlyout === "rect") win.activeFlyout = ""
                     else if (checked) win.activeFlyout = "rect"
@@ -336,10 +407,14 @@ Window {
 
             EInkButton {
                 width: 70; height: 52; compact: true
-                text: canvas.tool === "arc3" ? "Arc 3P"
+                text: canvas.tool === "circle2p" ? "Cir 2P"
+                    : canvas.tool === "circle3p" ? "Cir 3P"
+                    : canvas.tool === "arc3" ? "Arc 3P"
                     : canvas.tool === "arcCenter" ? "Arc C" : "Circle"
                 subText: "\u25B8"
-                checked: canvas.tool === "circle" || canvas.tool === "arc3" || canvas.tool === "arcCenter"
+                checked: canvas.tool === "circle" || canvas.tool === "circle2p"
+                      || canvas.tool === "circle3p" || canvas.tool === "arc3"
+                      || canvas.tool === "arcCenter"
                 onClicked: {
                     if (win.activeFlyout === "circle") win.activeFlyout = ""
                     else if (checked) win.activeFlyout = "circle"
@@ -350,10 +425,16 @@ Window {
 
             EInkButton {
                 width: 70; height: 52; compact: true
-                text: "Dim"
-                subText: "12.5"
-                checked: canvas.tool === "dimension"
-                onClicked: { win.activeFlyout = ""; canvas.tool = "dimension" }
+                text: canvas.tool === "measure" ? "Meas"
+                    : canvas.tool === "text" ? "Note" : "Dim"
+                subText: "\u25B8"
+                checked: canvas.tool === "dimension" || canvas.tool === "measure" || canvas.tool === "text"
+                onClicked: {
+                    if (win.activeFlyout === "dim") win.activeFlyout = ""
+                    else if (checked) win.activeFlyout = "dim"
+                    else { win.activeFlyout = ""; canvas.tool = "dimension" }
+                }
+                onPressAndHold: win.activeFlyout = "dim"
             }
 
             EInkButton {
@@ -370,30 +451,28 @@ Window {
             EInkButton {
                 width: 70; height: 52; compact: true
                 text: canvas.tool === "extend" ? "Extend"
+                    : canvas.tool === "split" ? "Split"
+                    : canvas.tool === "join" ? "Weld"
                     : canvas.tool === "offset" ? "Offset"
                     : canvas.tool === "fillet" ? "Fillet"
+                    : canvas.tool === "chamfer" ? "Chamf"
                     : canvas.tool === "mirror" ? "Mirror"
                     : canvas.tool === "linearPattern" ? "L-Pat"
                     : canvas.tool === "circularPattern" ? "C-Pat"
-                    : canvas.tool === "eraser" ? "Erase" : "Trim"
+                    : canvas.tool === "eraser" ? "Erase" : "Modify"
                 subText: "\u25B8"
                 checked: canvas.tool === "trim" || canvas.tool === "extend"
+                      || canvas.tool === "split" || canvas.tool === "join"
                       || canvas.tool === "offset" || canvas.tool === "fillet"
-                      || canvas.tool === "mirror" || canvas.tool === "linearPattern"
-                      || canvas.tool === "circularPattern" || canvas.tool === "eraser"
+                      || canvas.tool === "chamfer" || canvas.tool === "mirror"
+                      || canvas.tool === "linearPattern" || canvas.tool === "circularPattern"
+                      || canvas.tool === "eraser"
                 onClicked: {
                     if (win.activeFlyout === "mod") win.activeFlyout = ""
                     else if (checked) win.activeFlyout = "mod"
                     else { win.activeFlyout = ""; canvas.tool = "trim" }
                 }
                 onPressAndHold: win.activeFlyout = "mod"
-            }
-
-            EInkButton {
-                width: 70; height: 48; compact: true
-                text: "Note"
-                checked: canvas.tool === "text"
-                onClicked: { win.activeFlyout = ""; canvas.tool = "text" }
             }
 
             // Finish / Cancel buttons appear while a multi-step tool is active
@@ -430,53 +509,78 @@ Window {
         }
     }
 
-    // Sub-tool flyout strip next to Left Thumb Rail
+    // Sub-tool flyout strip next to Left Thumb Rail (2-column grid when >6 items)
     Rectangle {
         visible: win.activeFlyout.length > 0
         anchors.left: thumbRail.right
         anchors.top: topBar.bottom
-        anchors.topMargin: 56
-        width: flyoutCol.implicitWidth + 16
-        height: flyoutCol.implicitHeight + 16
+        anchors.topMargin: 8
+        width: flyoutGrid.implicitWidth + 16
+        height: flyoutGrid.implicitHeight + 16
         color: "#FFFFFF"
-        border.width: 2
+        border.width: 3
         border.color: "#000000"
         z: 130
 
-        Column {
-            id: flyoutCol
+        readonly property var flyoutItems:
+            win.activeFlyout === "select" ? [
+                { id: "select", label: "Select / Flex" },
+                { id: "copy",   label: "Copy Pt \u2192 Pt" },
+                { id: "rotate", label: "Rotate" },
+                { id: "scale",  label: "Scale" }
+            ]
+            : win.activeFlyout === "line" ? [
+                { id: "line",         label: "Line" },
+                { id: "polyline",     label: "Polyline" },
+                { id: "spline",       label: "Smooth Spline" },
+                { id: "construction", label: "Constr. Segment" },
+                { id: "xline",        label: "XLine Sheet Guide" },
+                { id: "point",        label: "Reference Point" },
+                { id: "sketch",       label: "Freehand Ink" }
+            ]
+            : win.activeFlyout === "rect" ? [
+                { id: "rect",       label: "Corner Rectangle" },
+                { id: "rectCenter", label: "Center Rectangle" },
+                { id: "polygon",    label: "Regular Polygon (N)" },
+                { id: "slot",       label: "Obround Slot" },
+                { id: "ellipse",    label: "Rotated Ellipse" }
+            ]
+            : win.activeFlyout === "circle" ? [
+                { id: "circle",    label: "Center Circle" },
+                { id: "circle2p",  label: "2-Point Circle (\u00D8)" },
+                { id: "circle3p",  label: "3-Point Circle" },
+                { id: "arc3",      label: "3-Point Arc" },
+                { id: "arcCenter", label: "Center-Point Arc" }
+            ]
+            : win.activeFlyout === "dim" ? [
+                { id: "dimension", label: "Driving Dimension" },
+                { id: "measure",   label: "Measure / Area / \u2220" },
+                { id: "text",      label: "Drawing Note" }
+            ]
+            : win.activeFlyout === "mod" ? [
+                { id: "trim",            label: "Trim (Auto-Split)" },
+                { id: "extend",          label: "Extend to Curve" },
+                { id: "split",           label: "Split / Break" },
+                { id: "join",            label: "Join / Weld Loop" },
+                { id: "offset",          label: "Offset Curve" },
+                { id: "fillet",          label: "Fillet Corner (R)" },
+                { id: "chamfer",         label: "Chamfer Bevel (D)" },
+                { id: "mirror",          label: "Mirror Across Axis" },
+                { id: "linearPattern",   label: "Linear Pattern" },
+                { id: "circularPattern", label: "Circular Pattern" },
+                { id: "eraser",          label: "Eraser" }
+            ] : []
+
+        Grid {
+            id: flyoutGrid
             anchors.centerIn: parent
+            columns: parent.flyoutItems.length > 6 ? 2 : 1
             spacing: 6
 
             Repeater {
-                model: win.activeFlyout === "line" ? [
-                           { id: "line",         label: "Line" },
-                           { id: "polyline",     label: "Polyline" },
-                           { id: "construction", label: "Construction Line" },
-                           { id: "point",        label: "Point" },
-                           { id: "sketch",       label: "Freehand Ink" }
-                       ]
-                     : win.activeFlyout === "rect" ? [
-                           { id: "rect",       label: "Corner Rectangle" },
-                           { id: "rectCenter", label: "Center Rectangle" }
-                       ]
-                     : win.activeFlyout === "circle" ? [
-                           { id: "circle",    label: "Center Circle" },
-                           { id: "arc3",      label: "3-Point Arc" },
-                           { id: "arcCenter", label: "Center-Point Arc" }
-                       ]
-                     : win.activeFlyout === "mod" ? [
-                           { id: "trim",            label: "Trim (Split)" },
-                           { id: "extend",          label: "Extend" },
-                           { id: "offset",          label: "Offset" },
-                           { id: "fillet",          label: "Fillet (R)" },
-                           { id: "mirror",          label: "Mirror" },
-                           { id: "linearPattern",   label: "Linear Pattern" },
-                           { id: "circularPattern", label: "Circular Pattern" },
-                           { id: "eraser",          label: "Eraser" }
-                       ] : []
+                model: parent.parent.flyoutItems
                 delegate: EInkButton {
-                    width: 196
+                    width: 204
                     height: 48
                     text: modelData.label
                     checked: canvas.tool === modelData.id

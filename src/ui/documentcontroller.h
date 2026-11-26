@@ -45,6 +45,12 @@ class DocumentController : public QObject
     Q_PROPERTY(bool multiSelect READ multiSelect WRITE setMultiSelect NOTIFY toolParamsChanged)
     Q_PROPERTY(double offsetMm READ offsetMm WRITE setOffsetMm NOTIFY toolParamsChanged)
     Q_PROPERTY(double filletRadiusMm READ filletRadiusMm WRITE setFilletRadiusMm NOTIFY toolParamsChanged)
+    Q_PROPERTY(double chamferDistMm READ chamferDistMm WRITE setChamferDistMm NOTIFY toolParamsChanged)
+    Q_PROPERTY(int polygonSides READ polygonSides WRITE setPolygonSides NOTIFY toolParamsChanged)
+    Q_PROPERTY(bool polygonCircumscribed READ polygonCircumscribed WRITE setPolygonCircumscribed NOTIFY toolParamsChanged)
+    Q_PROPERTY(double rotateAngleDeg READ rotateAngleDeg WRITE setRotateAngleDeg NOTIFY toolParamsChanged)
+    Q_PROPERTY(double scaleFactor READ scaleFactor WRITE setScaleFactor NOTIFY toolParamsChanged)
+    Q_PROPERTY(bool transformCopy READ transformCopy WRITE setTransformCopy NOTIFY toolParamsChanged)
     Q_PROPERTY(int patternCount READ patternCount WRITE setPatternCount NOTIFY toolParamsChanged)
     Q_PROPERTY(double patternAngleDeg READ patternAngleDeg WRITE setPatternAngleDeg NOTIFY toolParamsChanged)
     Q_PROPERTY(bool useDiameter READ useDiameter WRITE setUseDiameter NOTIFY toolParamsChanged)
@@ -98,6 +104,18 @@ public:
     void setOffsetMm(double v);
     double filletRadiusMm() const { return m_filletRadiusMm; }
     void setFilletRadiusMm(double v);
+    double chamferDistMm() const { return m_chamferDistMm; }
+    void setChamferDistMm(double v);
+    int polygonSides() const { return m_polygonSides; }
+    void setPolygonSides(int n);
+    bool polygonCircumscribed() const { return m_polygonCircumscribed; }
+    void setPolygonCircumscribed(bool on);
+    double rotateAngleDeg() const { return m_rotateAngleDeg; }
+    void setRotateAngleDeg(double deg);
+    double scaleFactor() const { return m_scaleFactor; }
+    void setScaleFactor(double s);
+    bool transformCopy() const { return m_transformCopy; }
+    void setTransformCopy(bool on);
     int patternCount() const { return m_patternCount; }
     void setPatternCount(int n);
     double patternAngleDeg() const { return m_patternAngleDeg; }
@@ -142,6 +160,7 @@ public:
     Q_INVOKABLE void clearSelection();
     Q_INVOKABLE void toggleSelectionConstruction();
     Q_INVOKABLE void moveSelectionToActiveLayer();
+    Q_INVOKABLE void joinSelected();
     Q_INVOKABLE void addText(double xMm, double yMm, const QString &text);
 
     // Constraint toolbar actions on the current selection:
@@ -207,6 +226,12 @@ private:
     bool m_multiSelect = false;
     double m_offsetMm = 5.0;
     double m_filletRadiusMm = 5.0;
+    double m_chamferDistMm = 5.0;
+    int m_polygonSides = 6;
+    bool m_polygonCircumscribed = false;
+    double m_rotateAngleDeg = 45.0;
+    double m_scaleFactor = 2.0;
+    bool m_transformCopy = false;
     int m_patternCount = 4;
     double m_patternAngleDeg = 360.0;
     bool m_useDiameter = false;
