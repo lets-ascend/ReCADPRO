@@ -1,145 +1,29 @@
-# ReCADPro
+# FabCAD (ReCADPRO)
 
-**Native Qt Quick/QML + C++ standalone application for reMarkable Paper Pro**
+Native **C++20 + Qt 6 Quick (QML)** 2D parametric CAD and fabrication studio engineered for the **reMarkable Paper Pro** (`ferrari`, `aarch64`, 2160 × 1620 px, 229 PPI, 11.8" E Ink Gallery 3 display) — and runnable natively on macOS and Linux desktops.
 
-This is a **standalone application** (not an OS modification) that runs on your reMarkable Paper Pro tablet. It's built specifically for the device, following official reMarkable development guidelines. It uses pure Qt Quick (no Widgets) with C++ backend, optimized for e-paper display.
+## Highlights
 
-> **Note**: This is an **application**, not an OS modification. It runs separately from the main interface and doesn't modify system files. See [APP_VS_OS_MODIFICATION.md](./APP_VS_OS_MODIFICATION.md) for details.
-
-## 🎯 reMarkable Paper Pro Exclusive
-
-- ✅ Pure Qt Quick/QML + C++
-- ✅ E-paper display optimized
-- ✅ Pressure-sensitive stylus support
-- ✅ Follows official reMarkable guidelines
-- ✅ Native performance
-- ✅ No cross-platform code
-
-## Features
-
-### Drawing Tools
-- **Pen Tool**: Pressure-sensitive pen strokes
-- **Pencil Tool**: Natural pencil-like drawing
-- **Brush Tool**: Variable-width brush strokes
-- **Eraser**: Precise erasing
-- **Shapes**: Line, Rectangle, Circle, Arrow
-
-### Drafting Features
-- **Grid System**: Lines, dots, isometric grids
-- **Snap to Grid**: Precise alignment
-- **Ruler Tool**: Distance measurements
-- **Protractor**: Angle measurements
-- **Templates**: Pre-configured paper types
-
-### Prototyping
-- **Layer System**: Multiple layers
-- **Layer Management**: Show/hide, rename, delete
-- **Export**: PNG, SVG, PDF formats
+- **Hardware-Aware Gallery 3 Scenegraph (`QSGNode`):** Custom `CadCanvasItem` built on `updatePaintNode()` and indexed `QSGGeometryNode` triangle batches (no `QtWidgets`, no CPU `QPainter` canvas loops). Uses a **Dual-Pass Refresh Strategy**: 1-bit pure `#000000`/`#FFFFFF` during active stylus dragging and pan/zoom, committing full RGB fabrication layer colours once on stylus lift.
+- **Raw Linux `evdev` Stylus + Palm Rejection:** Dedicated `StylusInputThread` auto-detects `/dev/input/event*` USI/EMR digitizer nodes (`ABS_X`, `ABS_Y`, `ABS_PRESSURE`, `ABS_TILT_X/Y`, `BTN_TOOL_PEN`, `BTN_TOOL_RUBBER`, `BTN_TOUCH`), maps calibrated coordinates to `2160×1620`, pairs with Qt Quick two-finger `PinchHandler` + `DragHandler`, and rejects palm touch during pen proximity and for 150 ms after lift.
+- **Onshape-Style 2D Parametric Sketch & Constraint Solver:**
+  - **Primitives:** `Point`, `Line`, `ConstructionLine` (dashed), `Rectangle` (corner & center), `Circle`, `Arc` (3-point & center-point), `Polyline`, freehand ink, and notes.
+  - **`QuadTree` Spatial Snapping + Magnified Snap Loupe:** O(log n) snapping within a 15 px radius (`Endpoint`, `Midpoint`, `Center`, `Quadrant`, `Intersection`, `Perpendicular`, and `1mm` / `5mm` / `10mm` / `1/16"` / `1/8"` / `1/4"` grids) with a monochrome HUD loupe offset 60 px above the nib tip.
+  - **Gauss-Newton / Levenberg-Marquardt Solver:** `Coincident`, `Horizontal`, `Vertical`, `Parallel`, `Perpendicular`, `Tangent`, `Equal`, `Concentric`, `Fixed`, plus driving `Distance`, `PointLineDistance`, `Length`, `Radius`, `Diameter`, and `Angle` with DOF status color-coding.
+  - **Modification Tools:** `Trim` (auto-splitting at intersections), `Extend`, `Offset`, `Fillet` (parametric tangent arc), `Mirror`, and `Linear` / `Circular Pattern`.
+- **Fabrication Layers & 32-Swatch Gallery 3 Palette:** Pre-loaded CAM layers (`Cut / Through`, `Score / Etch`, `Bend / Fold`, `Pocket / Raster`, `Construction / Ref`, `Dimensions / Notes`), `0.13mm`–`1.00mm` line weights, 32 calibrated swatches, plus custom HSV & Hex controls.
+- **Native `.fabcad` + CAD/CAM Exports:** Saves projects to `/home/root/fabcad/projects/` and exports R2000 ASCII `.dxf` (preserving layer names, nearest ACI `62` + `420` TrueColor), 1:1 `.svg`, 1:1 vector `.pdf`, and 300 DPI `.png`.
 
 ## Quick Start
 
-### Prerequisites
-
-1. **Linux development machine** (required)
-2. **reMarkable SDK** - Download from https://developer.remarkable.com/documentation/sdk
-3. **CMake** and build tools
-
-### Build
-
+### Desktop Build & Test (macOS / Linux)
 ```bash
-# Source SDK environment
-source ~/remarkable-sdk/environment-setup-cortexa53-crypto-remarkable-linux
-
-# Build
-mkdir build && cd build
-cmake ..
-make -j$(nproc)
+./scripts/build-desktop.sh
+./build/fabcad --demo
 ```
 
-### Deploy
-
+### Cross-Compile & Deploy to reMarkable Paper Pro
 ```bash
-# Deploy to device
-./deploy-remarkable.sh
-
-# Or manually:
-scp build/recadpro root@10.11.99.1:/opt/recadpro/
+./deploy.sh
 ```
-
-### Run on Device
-
-```bash
-# SSH into device
-ssh root@10.11.99.1
-
-# Stop xochitl
-systemctl stop xochitl
-
-# Run application
-cd /opt/recadpro
-QT_QUICK_BACKEND=epaper ./recadpro -platform epaper
-
-# After testing, restart xochitl
-systemctl start xochitl
-```
-
-## Project Structure
-
-```
-Remarkable_app/
-├── CMakeLists.txt              # Build configuration
-├── src/                        # C++ source files
-│   ├── main.cpp
-│   ├── drawingengine.h/cpp
-│   ├── tools.h/cpp
-│   ├── layers.h/cpp
-│   ├── draftingtools.h/cpp
-│   └── stylusinput.h/cpp
-├── qml/                        # QML UI files
-│   ├── main.qml
-│   ├── DrawingCanvas.qml
-│   ├── Toolbar.qml
-│   ├── Sidebar.qml
-│   ├── LayersPanel.qml
-│   └── GridOverlay.qml
-├── resources/                  # Resources
-├── deploy-remarkable.sh        # Deployment script
-└── REMARKABLE_NATIVE_DEVELOPMENT.md  # Full development guide
-```
-
-## 📚 Documentation
-
-### 🚀 Getting Started
-- **[IMPLEMENTATION_GUIDE.md](./IMPLEMENTATION_GUIDE.md)** ⭐ **START HERE** - Complete step-by-step guide for Ubuntu VM setup and building
-- **[TESTING_GUIDE.md](./TESTING_GUIDE.md)** - Comprehensive testing checklist for final testing
-- **[QUICK_START.md](./QUICK_START.md)** - Quick reference guide
-
-### 📊 Project Status
-- **[IMPLEMENTATION_STATUS.md](./IMPLEMENTATION_STATUS.md)** - Complete implementation status (what's done vs. future ideas)
-- **[HIGH_PRIORITY_STATUS.md](./HIGH_PRIORITY_STATUS.md)** - High priority features completion status
-
-### 🔧 Development
-- **[REMARKABLE_NATIVE_DEVELOPMENT.md](./REMARKABLE_NATIVE_DEVELOPMENT.md)** - Complete development guide
-- **[BUILD_ENVIRONMENT.md](./BUILD_ENVIRONMENT.md)** - Build environment requirements
-- **[VM_BUILD_STEPS.md](./VM_BUILD_STEPS.md)** - VM-specific build instructions
-- **[GIT_SETUP.md](./GIT_SETUP.md)** - Git repository setup guide
-
-### 📖 Reference
-- **[CAD_COMPARISON.md](./CAD_COMPARISON.md)** - Feature comparison with AutoCAD/Fusion 360
-- **[COLOR_CAPABILITIES.md](./COLOR_CAPABILITIES.md)** - Canvas Color display capabilities
-- **[ADVANCED_LINE_TOOLS.md](./ADVANCED_LINE_TOOLS.md)** - Advanced line tools documentation
-- **[RESOURCES.md](./RESOURCES.md)** - Development resources and links
-- **[SAFETY_REVIEW.md](./SAFETY_REVIEW.md)** - Code safety and integrity review
-- **[APP_VS_OS_MODIFICATION.md](./APP_VS_OS_MODIFICATION.md)** - Application vs OS modification explanation
-
-## Important Notes
-
-⚠️ **This application is exclusively for reMarkable Paper Pro**
-- No web-based code
-- No cross-platform support
-- Pure native Qt Quick application
-- Follows official reMarkable guidelines strictly
-
-## License
-
-MIT License
+See [docs/DEPLOYMENT_AND_APPLOAD.md](docs/DEPLOYMENT_AND_APPLOAD.md) for SDK installation, digitizer calibration, and launching directly from stock `xochitl` via **AppLoad (`xovi`)**, and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for engine internals.

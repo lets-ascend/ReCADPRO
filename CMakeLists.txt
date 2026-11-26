@@ -1,191 +1,93 @@
-cmake_minimum_required(VERSION 3.16)
-project(ReCADPro VERSION 1.0.0 LANGUAGES CXX)
+cmake_minimum_required(VERSION 3.21)
+project(FabCAD VERSION 0.3.0 LANGUAGES CXX)
 
-set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Use Qt5 for reMarkable SDK compatibility
-# Try multiple methods to find Qt5
+option(FAB_BUILD_TESTS "Build unit tests" ON)
+option(FAB_BUILD_APP "Build the Qt Quick application" ON)
+option(FAB_DEVICE "Build for the reMarkable Paper Pro (ferrari)" OFF)
 
-# Method 1: Use QTDIR if set by SDK
-if(DEFINED ENV{QTDIR})
-    set(CMAKE_PREFIX_PATH "${CMAKE_PREFIX_PATH};$ENV{QTDIR}")
-    message(STATUS "Using QTDIR: $ENV{QTDIR}")
+# The Paper Pro SDK ships Qt 6. Inside the SDK environment
+# (source environment-setup-cortexa53-crypto-remarkable-linux) CMake picks up
+# the cross toolchain via $OE_CMAKE_TOOLCHAIN_FILE; see deploy.sh.
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui)
+if(FAB_BUILD_APP)
+    find_package(Qt6 6.5 REQUIRED COMPONENTS Qml Quick)
+endif()
+qt_standard_project_setup(REQUIRES 6.5)
+if(POLICY QTP0004)
+    qt_policy(SET QTP0004 NEW)
 endif()
 
-# Method 2: Use OECORE_TARGET_SYSROOT (common in Yocto SDKs)
-if(DEFINED ENV{OECORE_TARGET_SYSROOT})
-    set(CMAKE_PREFIX_PATH "${CMAKE_PREFIX_PATH};$ENV{OECORE_TARGET_SYSROOT}/usr")
-    message(STATUS "Using OECORE_TARGET_SYSROOT: $ENV{OECORE_TARGET_SYSROOT}/usr")
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-# Method 3: Try common SDK paths
-set(COMMON_SDK_PATHS
-    "/opt/codex/ferrari/5.2.96-dirty/sysroots/cortexa53-crypto-remarkable-linux/usr"
-    "/opt/codex/ferrari/5.2.96-dirty/sysroots/aarch64-remarkable-linux/usr"
-    "$ENV{HOME}/remarkable-sdk/sysroots/cortexa53-crypto-remarkable-linux/usr"
+# ---------------------------------------------------------------------------
+# core: geometry, entities, constraints + solver, quadtree, snapping, modify ops
+# ---------------------------------------------------------------------------
+add_library(fab_core STATIC
+    src/core/units.h            src/core/units.cpp
+    src/core/geometry.h         src/core/geometry.cpp
+    src/core/entity.h           src/core/entity.cpp
+    src/core/constraint.h       src/core/constraint.cpp   src/core/constraintcheck.cpp
+    src/core/solver.h           src/core/solver.cpp
+    src/core/quadtree.h         src/core/quadtree.cpp
+    src/core/intersect.h        src/core/intersect.cpp
+    src/core/snapengine.h       src/core/snapengine.cpp
+    src/core/modify.h           src/core/modify.cpp
+    src/core/document.h         src/core/document.cpp
+    src/core/commands.h         src/core/commands.cpp
+    src/core/annotations.h      src/core/annotations.cpp
+    src/core/expression.h       src/core/expression.cpp
+    src/core/preview.h          src/core/preview.cpp
 )
+target_include_directories(fab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/core)
+target_link_libraries(fab_core PUBLIC Qt6::Core Qt6::Gui)
 
-foreach(SDK_PATH ${COMMON_SDK_PATHS})
-    if(EXISTS "${SDK_PATH}/lib/cmake/Qt5/Qt5Config.cmake")
-        set(CMAKE_PREFIX_PATH "${CMAKE_PREFIX_PATH};${SDK_PATH}")
-        message(STATUS "Found Qt5 at: ${SDK_PATH}")
-        break()
+# ---------------------------------------------------------------------------
+# io: .fabcad projects, DXF, SVG/PDF/PNG export, QPainter renderer
+# ---------------------------------------------------------------------------
+add_library(fab_io STATIC
+    src/io/projectio.h          src/io/projectio.cpp
+    src/io/dxfwriter.h          src/io/dxfwriter.cpp
+    src/io/exporter.h           src/io/exporter.cpp
+    src/io/painterrenderer.h    src/io/painterrenderer.cpp
+)
+target_include_directories(fab_io PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/io)
+target_link_libraries(fab_io PUBLIC fab_core)
+
+# ---------------------------------------------------------------------------
+# input: raw evdev stylus reader (Linux) + platform-independent decoder
+# ---------------------------------------------------------------------------
+add_library(fab_input STATIC
+    src/input/evdevparser.h       src/input/evdevparser.cpp
+    src/input/stylusinputthread.h src/input/stylusinputthread.cpp
+)
+target_include_directories(fab_input PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src/input)
+target_link_libraries(fab_input PUBLIC Qt6::Core)
+
+foreach(lib fab_core fab_io fab_input)
+    if(NOT MSVC)
+        target_compile_options(${lib} PRIVATE -Wall -Wextra -Wno-unused-parameter)
     endif()
 endforeach()
 
-# Set CMAKE_PREFIX_PATH explicitly if provided via command line
-if(CMAKE_PREFIX_PATH)
-    message(STATUS "CMAKE_PREFIX_PATH: ${CMAKE_PREFIX_PATH}")
+if(FAB_DEVICE)
+    add_compile_definitions(FAB_DEVICE=1)
 endif()
 
-find_package(Qt5 REQUIRED COMPONENTS Quick Core Gui Qml QuickControls2)
+if(FAB_BUILD_APP)
+    include(src/ui/ui.cmake)
+endif()
 
-set(CMAKE_AUTOMOC ON)
-set(CMAKE_AUTORCC ON)
-set(CMAKE_AUTOUIC ON)
+if(FAB_BUILD_TESTS)
+    enable_testing()
+    add_subdirectory(tests)
+endif()
 
-# Source files
-set(SOURCES
-    src/main.cpp
-    src/drawingengine.cpp
-    src/tools.cpp
-    src/layers.cpp
-    src/draftingtools.cpp
-    src/stylusinput.cpp
-    src/clipboard.cpp
-    src/importer.cpp
-    src/measurement.cpp
-    src/drawing3d.cpp
-    src/drawingobject.cpp
-    src/objectmanager.cpp
-    src/layercompositor.cpp
-    src/layermanager.cpp
-    src/selectionmanager.cpp
-    src/shapetools.cpp
-    src/texttool.cpp
-    src/exporter.cpp
-    src/projectfile.cpp
-    src/advancedlinetools.cpp
-    src/transformtools.cpp
-    src/brushtools.cpp
-    src/advancedmeasurement.cpp
-    src/drawing3denhanced.cpp
-    src/snaptools.cpp
-)
-
-# Header files
-set(HEADERS
-    src/drawingengine.h
-    src/tools.h
-    src/layers.h
-    src/draftingtools.h
-    src/stylusinput.h
-    src/clipboard.h
-    src/importer.h
-    src/measurement.h
-    src/drawing3d.h
-    src/drawingobject.h
-    src/objectmanager.h
-    src/layercompositor.h
-    src/layermanager.h
-    src/selectionmanager.h
-    src/shapetools.h
-    src/texttool.h
-    src/exporter.h
-    src/projectfile.h
-    src/advancedlinetools.h
-    src/transformtools.h
-    src/brushtools.h
-    src/advancedmeasurement.h
-    src/drawing3denhanced.h
-    src/snaptools.h
-)
-
-# QML files
-        set(QML_FILES
-            qml/main.qml
-            qml/DrawingCanvas.qml
-            qml/Toolbar.qml
-            qml/Sidebar.qml
-            qml/LayersPanel.qml
-            qml/GridOverlay.qml
-            qml/SelectionOverlay.qml
-            qml/TextInputDialog.qml
-            qml/ExportDialog.qml
-            qml/RulerOverlay.qml
-            qml/ProtractorOverlay.qml
-            qml/DimensionLineOverlay.qml
-            qml/AreaMeasurementOverlay.qml
-            qml/ToolIcon.qml
-            qml/ObjectPanel.qml
-            qml/SnapIndicatorOverlay.qml
-            qml/NativeTouchButton.qml
-            qml/ZoomPanHandler.qml
-            qml/ToastMessage.qml
-            qml/SwipeArea.qml
-            qml/ZoomControls.qml
-        )
-
-# Create executable
-add_executable(${PROJECT_NAME} ${SOURCES} ${HEADERS})
-
-# QML resources (embedded in binary)
-# Note: Qt5 uses .qrc files, we'll create one
-file(WRITE ${CMAKE_BINARY_DIR}/qml.qrc
-"<RCC>
-    <qresource prefix=\"/\">
-")
-foreach(QML_FILE ${QML_FILES})
-    get_filename_component(QML_NAME ${QML_FILE} NAME)
-    file(APPEND ${CMAKE_BINARY_DIR}/qml.qrc "        <file alias=\"${QML_NAME}\">${CMAKE_SOURCE_DIR}/${QML_FILE}</file>\n")
-endforeach()
-file(APPEND ${CMAKE_BINARY_DIR}/qml.qrc
-"    </qresource>
-</RCC>
-")
-
-file(WRITE ${CMAKE_BINARY_DIR}/icons.qrc
-"<RCC>
-    <qresource prefix=\"/resources/icons\">
-")
-foreach(ICON_FILE pen.svg pencil.svg brush.svg eraser.svg)
-    file(APPEND ${CMAKE_BINARY_DIR}/icons.qrc
-        "        <file>${CMAKE_SOURCE_DIR}/resources/icons/${ICON_FILE}</file>\n")
-endforeach()
-file(APPEND ${CMAKE_BINARY_DIR}/icons.qrc
-"    </qresource>
-</RCC>
-")
-
-set(RESOURCE_QRCS
-    ${CMAKE_BINARY_DIR}/qml.qrc
-    ${CMAKE_BINARY_DIR}/icons.qrc
-)
-
-target_sources(${PROJECT_NAME} PRIVATE ${RESOURCE_QRCS})
-
-target_link_libraries(${PROJECT_NAME} PRIVATE
-    Qt5::Quick 
-    Qt5::Core 
-    Qt5::Gui 
-    Qt5::Qml
-    Qt5::QuickControls2
-)
-
-# Set QML import path
-set_target_properties(${PROJECT_NAME} PROPERTIES
-    QT_QML_MODULE_VERSION "1.0"
-    QT_QML_MODULE_URI "ReCADPro"
-)
-
-# Installation rules for reMarkable Paper Pro
-install(TARGETS ${PROJECT_NAME}
-    RUNTIME DESTINATION /opt/recadpro
-)
-
-# Set output name
-set_target_properties(${PROJECT_NAME} PROPERTIES
-    OUTPUT_NAME "recadpro"
-)
-
+# On-device helper: prints the detected pen digitizer, axis ranges and live samples.
+add_executable(fabcad-evdev-probe tools/evdevprobe.cpp)
+target_link_libraries(fabcad-evdev-probe PRIVATE fab_input)

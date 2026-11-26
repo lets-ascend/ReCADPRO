@@ -1,0 +1,11 @@
+{
+    "id": "io.fabcad.paperpro",
+    "name": "FabCAD",
+    "version": "0.3.0",
+    "description": "2D Parametric CAD & Fabrication Studio for reMarkable Paper Pro",
+    "entry": "/home/root/fabcad/launch-appload.sh",
+    "icon": "icon.png",
+    "loadsBackend": false,
+    "canUnload": true,
+    "supportsScaling": false
+}

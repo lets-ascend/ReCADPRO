@@ -1,91 +1,64 @@
+#include <QCommandLineParser>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
-#include <QScreen>
-#include <QDir>
-#include <QQmlEngine>
+#include <QQuickWindow>
+#include <QTimer>
+#include <QtQml/qqmlextensionplugin.h>
 
-#include "drawingengine.h"
-#include "tools.h"
-#include "layers.h"
-#include "draftingtools.h"
-#include "stylusinput.h"
-#include "clipboard.h"
-#include "importer.h"
-#include "measurement.h"
-#include "drawing3d.h"
-#include "drawingobject.h"
-#include "objectmanager.h"
-#include "layercompositor.h"
-#include "layermanager.h"
-#include "selectionmanager.h"
-#include "shapetools.h"
-#include "texttool.h"
-#include "exporter.h"
-#include "projectfile.h"
-#include "advancedlinetools.h"
-#include "transformtools.h"
-#include "brushtools.h"
-#include "advancedmeasurement.h"
-#include "drawing3denhanced.h"
-#include "snaptools.h"
+Q_IMPORT_QML_PLUGIN(FabCADPlugin)
+
+#ifndef FAB_VERSION
+#define FAB_VERSION "0.3.0"
+#endif
 
 int main(int argc, char *argv[])
 {
-    QGuiApplication app(argc, argv);
+#ifdef FAB_DEVICE
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORM"))
+        qputenv("QT_QPA_PLATFORM", "epaper");
+#endif
 
-    // Set application properties
-    app.setApplicationName("reMarkable Drafting Pro");
-    app.setApplicationVersion("1.0.0");
-    app.setOrganizationName("reMarkable");
+    QGuiApplication app(argc, argv);
+    QGuiApplication::setApplicationName(QStringLiteral("FabCAD"));
+    QGuiApplication::setOrganizationName(QStringLiteral("FabCAD"));
+    QGuiApplication::setApplicationVersion(QStringLiteral(FAB_VERSION));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("2D Parametric CAD & Fabrication Studio for reMarkable Paper Pro"));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    QCommandLineOption demoOpt(QStringLiteral("demo"), QStringLiteral("Load parametric fabrication demo drawing."));
+    QCommandLineOption shotOpt(QStringLiteral("screenshot"),
+                               QStringLiteral("Render window to <path> and exit (verification helper)."),
+                               QStringLiteral("path"));
+    QCommandLineOption presetOpt(QStringLiteral("ui-preset"),
+                                 QStringLiteral("Optional UI state for screenshot (drawers|keypad|export)."),
+                                 QStringLiteral("preset"));
+    parser.addOption(demoOpt);
+    parser.addOption(shotOpt);
+    parser.addOption(presetOpt);
+    parser.process(app);
 
     QQmlApplicationEngine engine;
+    engine.rootContext()->setContextProperty(QStringLiteral("fabStartWithDemo"), parser.isSet(demoOpt));
+    engine.rootContext()->setContextProperty(QStringLiteral("fabUiPreset"), parser.value(presetOpt));
 
-    // Register C++ types for QML
-    qmlRegisterType<DrawingEngine>("ReCADPro", 1, 0, "DrawingEngine");
-    qmlRegisterType<Tools>("ReCADPro", 1, 0, "Tools");
-    qmlRegisterType<Layers>("ReCADPro", 1, 0, "Layers");
-    qmlRegisterType<DraftingTools>("ReCADPro", 1, 0, "DraftingTools");
-    qmlRegisterType<StylusInput>("ReCADPro", 1, 0, "StylusInput");
-    qmlRegisterType<Clipboard>("ReCADPro", 1, 0, "Clipboard");
-    qmlRegisterType<Importer>("ReCADPro", 1, 0, "Importer");
-    qmlRegisterType<Measurement>("ReCADPro", 1, 0, "Measurement");
-    // Note: Measurement is already registered above
-    qmlRegisterType<Drawing3D>("ReCADPro", 1, 0, "Drawing3D");
-    qmlRegisterType<DrawingObject>("ReCADPro", 1, 0, "DrawingObject");
-    qmlRegisterType<ObjectManager>("ReCADPro", 1, 0, "ObjectManager");
-    qmlRegisterType<LayerCompositor>("ReCADPro", 1, 0, "LayerCompositor");
-    qmlRegisterType<LayerManager>("ReCADPro", 1, 0, "LayerManager");
-    qmlRegisterType<SelectionManager>("ReCADPro", 1, 0, "SelectionManager");
-    qmlRegisterType<ShapeTools>("ReCADPro", 1, 0, "ShapeTools");
-    qmlRegisterType<TextTool>("ReCADPro", 1, 0, "TextTool");
-    qmlRegisterType<Exporter>("ReCADPro", 1, 0, "Exporter");
-    qmlRegisterType<ProjectFile>("ReCADPro", 1, 0, "ProjectFile");
-    qmlRegisterType<AdvancedLineTools>("ReCADPro", 1, 0, "AdvancedLineTools");
-    qmlRegisterType<TransformTools>("ReCADPro", 1, 0, "TransformTools");
-    qmlRegisterType<BrushTools>("ReCADPro", 1, 0, "BrushTools");
-    qmlRegisterType<AdvancedMeasurement>("ReCADPro", 1, 0, "AdvancedMeasurement");
-    qmlRegisterType<Drawing3DEnhanced>("ReCADPro", 1, 0, "Drawing3DEnhanced");
-    qmlRegisterType<SnapTools>("ReCADPro", 1, 0, "SnapTools");
-
-    // Get screen dimensions (reMarkable Paper Pro: 1872x1404)
-    QScreen *screen = app.primaryScreen();
-    QRect screenGeometry = screen->geometry();
-    
-    // Expose screen properties to QML
-    engine.rootContext()->setContextProperty("screenWidth", screenGeometry.width());
-    engine.rootContext()->setContextProperty("screenHeight", screenGeometry.height());
-
-    // Load main QML file
-    // For Qt5, use QUrl with qrc resource path
-    const QUrl url(QStringLiteral("qrc:/main.qml"));
-    
-    QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed,
-        &app, []() { QCoreApplication::exit(-1); },
+    QObject::connect(
+        &engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); },
         Qt::QueuedConnection);
-    
-    engine.load(url);
+    engine.loadFromModule("FabCAD", "Main");
+
+    if (parser.isSet(shotOpt)) {
+        const QString outPath = parser.value(shotOpt);
+        QTimer::singleShot(350, &app, [&engine, outPath] {
+            const auto roots = engine.rootObjects();
+            if (auto *win = roots.isEmpty() ? nullptr : qobject_cast<QQuickWindow *>(roots.first())) {
+                win->grabWindow().save(outPath, "PNG");
+            }
+            QCoreApplication::quit();
+        });
+    }
 
     return app.exec();
 }
-
