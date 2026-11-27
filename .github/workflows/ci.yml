@@ -11,14 +11,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install System Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev libvulkan-dev
+
       - name: Install Qt 6.5
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.5.3'
-          modules: 'qtdeclarative'
-
-      - name: Install Ninja
-        run: sudo apt-get update && sudo apt-get install -y ninja-build
 
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DFAB_BUILD_TESTS=ON
